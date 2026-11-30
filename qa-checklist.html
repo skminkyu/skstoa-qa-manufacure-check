@@ -695,10 +695,10 @@ const GIST_FILE="qa_records.json";
 const JSONBIN_CFG={masterKey:"$2a$10$nRgkgOlPM8u47NNvK1.g7O4XWI377TT.gRNNSh1LEnK.ChqmzZS4q",binId:"69dc4fd236566621a8a84940"};
 /* 기본 토큰: 분할 저장 (GitHub 스캐너 우회) */
 const _DT=["ghp_osEN8dm","CL2fmLQ8lcs","HG5R6ZEhRI","Xa3vtbss"].join("");
-let cfg={githubToken:"",anthropicKey:"",proxyUrl:"",groqKey:"",groqModel:"gemma2-9b-it"};
+let cfg={githubToken:"",anthropicKey:"",proxyUrl:"",groqKey:"",groqModel:"openai/gpt-oss-120b"};
 try{
   const s=localStorage.getItem(CFG_KEY);
-  if(s){const parsed=JSON.parse(s);cfg.githubToken=parsed.githubToken||_DT;cfg.anthropicKey=parsed.anthropicKey||"";cfg.proxyUrl=parsed.proxyUrl||"";cfg.groqKey=parsed.groqKey||"";cfg.groqModel=parsed.groqModel||"gemma2-9b-it";}
+  if(s){const parsed=JSON.parse(s);cfg.githubToken=parsed.githubToken||_DT;cfg.anthropicKey=parsed.anthropicKey||"";cfg.proxyUrl=parsed.proxyUrl||"";cfg.groqKey=parsed.groqKey||"";cfg.groqModel=parsed.groqModel||"openai/gpt-oss-120b";}
   else{cfg.githubToken=_DT;}
 }catch(_){cfg.githubToken=_DT;}
 
@@ -777,8 +777,11 @@ const DISP_DATA={
 - 제조업무정지 15일: 원자재 입고검사·검교정·용수품질·방충방서·보관조건·선입선출·재평가·설비기준·완제품검사 등 기준서 내용 미준수 (제11조제1항제2호 나목, 제3~8호)
 - 시정명령: 출입제한 등 경미한 절차 위반 (제11조제1항제1호)
 
-### 일반 원칙
-- 위반행위 2개 이상: 가장 무거운 처분 + 나머지의 1/2 가산 (최대 12개월)
+### 일반 원칙 (복수 위반 가산 계산법)
+- 위반행위 2개 이상: **가장 무거운 처분** 적용 후, 그 처분의 **1/2 범위 내에서 가중** 가능
+- 계산식: 최대 처분 = 가장 무거운 처분 + (가장 무거운 처분 × 1/2)
+- 단, 각 처분기준을 합산한 기간을 초과할 수 없음
+- 예) 모든 위반이 15일인 경우: 15일 + 7.5일 = 최대 약 22일 (재량)
 - 위반 횟수 기산: 최근 1년간 같은 위반행위 처분 기준`,
 
   haccp_g:`## 식품위생법 행정처분 기준 (시행규칙 별표 23)
@@ -927,10 +930,9 @@ function _buildDispPrompt(clType, sections, J, header){
   if(!items.length) return null;
   const ct=TYPES[clType];
   const rawDisp=DISP_DATA[clType]||"";
-  /* Vercel 10초 제한 대응: 행정처분 기준 1000자, 항목 최대 10건으로 축소 */
   const dispText=rawDisp.length>1800?rawDisp.slice(0,1800)+"…":rawDisp;
   const isBigoOnly=(clType==="hygiene"||clType==="medi_ex");
-  const listText=items.slice(0,10).map((it,i)=>{
+  const listText=items.slice(0,20).map((it,i)=>{
     const name=it.항목?it.항목:it.내용?""+it.내용:"";
     const noteInfo=it.note?" [비고:"+it.note+"]":"";
     return `${i+1}.[${it.section}]${name}${noteInfo}`;
@@ -939,21 +941,22 @@ function _buildDispPrompt(clType, sections, J, header){
 
 업종:${ct?ct.label:clType} / 업소:${header.업소명||"-"} / 심사일:${header.심사일자||"-"}
 
-[부적합${items.length>10?"(상위10건/"+items.length+"건)":"("+items.length+"건)"}]
+[부적합(${items.length}건 전체)]
 ${listText}
 
 [행정처분기준]
 ${dispText}
 
-위 부적합 사항들을 종합하여, 1차 위반 기준으로 최종적으로 받게 될 행정처분을 알려줘.
+위 부적합 사항들을 종합하여 최종 행정처분을 계산해줘.
 
 반드시 아래 형식만 출력할 것. 추가 설명 금지.
 
 1. [부적합 항목명] — 근거 [별표 7 위반항목명] : [1차 처분]
 (전체 항목 나열. 근거는 위 행정처분기준의 "위반 내용" 열에서 항목별로 판단해 정확히 인용. "(안전·품질 관련)" 등 괄호 표현 쓰지 말 것)
 
-✅ 최종 행정처분 : [복수 위반 중 가장 높은 처분명]
-- 근거 : [처분을 유발한 항목 번호] 항목이 [처분명]에 해당, 가장 높은 처분 적용.`};
+✅ 최종 행정처분 : [처분명]
+- 복수위반 가산 계산 : 가장 무거운 처분 [X일] + 가중 최대 [X일 × 1/2 = Y일] = 최대 [X+Y일] (각 처분 합산 초과 불가)
+- 근거 : [처분 도출 근거 항목 요약]`};
 }
 
 async function _copyPromptFallback(prompt){
@@ -984,7 +987,7 @@ async function runDispAnalysis(clType, sections, J, header){
       r=await fetch(proxyBase+"/api/proxy-claude",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:2000,model:cfg.groqModel||"gemma2-9b-it"}),
+        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:2000,model:cfg.groqModel||"openai/gpt-oss-120b"}),
         signal:ctrl.signal
       });
     }finally{clearTimeout(timer);}
@@ -1715,8 +1718,8 @@ function render(){
         </div>
         <div class="ff" style="margin-top:10px">
           <label>Groq 모델명 <span style="font-size:10px;color:#78909c;font-weight:400">(console.groq.com → Models에서 확인)</span></label>
-          <input id="inp-groq-model" type="text" value="${esc(cfg.groqModel||"gemma2-9b-it")}" placeholder="gemma2-9b-it"/>
-          <span style="font-size:11px;color:#90a4ae;margin-top:3px">예: gemma2-9b-it / llama-3.3-70b-versatile 등 현재 사용 가능한 모델명 입력</span>
+          <input id="inp-groq-model" type="text" value="${esc(cfg.groqModel||"openai/gpt-oss-120b")}" placeholder="openai/gpt-oss-120b"/>
+          <span style="font-size:11px;color:#90a4ae;margin-top:3px">예: openai/gpt-oss-120b (console.groq.com → Models에서 사용 가능 모델 확인)</span>
         </div>
         <div class="modal-btns">
           <button class="btn btn-ol" onclick="closeModal()">취소</button>
@@ -2790,7 +2793,7 @@ function saveCfgModal(){
   const gk=document.getElementById("inp-groq");
   if(gk) cfg.groqKey=gk.value.trim();
   const gm=document.getElementById("inp-groq-model");
-  if(gm) cfg.groqModel=gm.value.trim()||"gemma2-9b-it";
+  if(gm) cfg.groqModel=gm.value.trim()||"openai/gpt-oss-120b";
   saveCfg();
   S.showModal=false;
   render();
