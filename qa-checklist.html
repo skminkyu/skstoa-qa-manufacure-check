@@ -944,7 +944,7 @@ function _buildDispPrompt(clType, sections, J, header){
   const ct=TYPES[clType];
   const rawDisp=DISP_DATA[clType]||"";
   /* Vercel 10초 제한 대응: 행정처분 기준 1000자, 항목 최대 10건으로 축소 */
-  const dispText=rawDisp.length>1000?rawDisp.slice(0,1000)+"…":rawDisp;
+  const dispText=rawDisp.length>1800?rawDisp.slice(0,1800)+"…":rawDisp;
   const isBigoOnly=(clType==="hygiene"||clType==="medi_ex");
   const listText=items.slice(0,10).map((it,i)=>{
     const name=it.항목?it.항목:it.내용?""+it.내용:"";
@@ -1000,7 +1000,7 @@ async function runDispAnalysis(clType, sections, J, header){
       r=await fetch(proxyBase+"/api/proxy-claude",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:1500}),
+        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:2000}),
         signal:ctrl.signal
       });
     }finally{clearTimeout(timer);}
