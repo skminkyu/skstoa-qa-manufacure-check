@@ -695,10 +695,10 @@ const GIST_FILE="qa_records.json";
 const JSONBIN_CFG={masterKey:"$2a$10$nRgkgOlPM8u47NNvK1.g7O4XWI377TT.gRNNSh1LEnK.ChqmzZS4q",binId:"69dc4fd236566621a8a84940"};
 /* 기본 토큰: 분할 저장 (GitHub 스캐너 우회) */
 const _DT=["ghp_osEN8dm","CL2fmLQ8lcs","HG5R6ZEhRI","Xa3vtbss"].join("");
-let cfg={githubToken:"",anthropicKey:"",proxyUrl:"",groqKey:""};
+let cfg={githubToken:"",anthropicKey:"",proxyUrl:"",groqKey:"",groqModel:"gemma2-9b-it"};
 try{
   const s=localStorage.getItem(CFG_KEY);
-  if(s){const parsed=JSON.parse(s);cfg.githubToken=parsed.githubToken||_DT;cfg.anthropicKey=parsed.anthropicKey||"";cfg.proxyUrl=parsed.proxyUrl||"";cfg.groqKey=parsed.groqKey||"";}
+  if(s){const parsed=JSON.parse(s);cfg.githubToken=parsed.githubToken||_DT;cfg.anthropicKey=parsed.anthropicKey||"";cfg.proxyUrl=parsed.proxyUrl||"";cfg.groqKey=parsed.groqKey||"";cfg.groqModel=parsed.groqModel||"gemma2-9b-it";}
   else{cfg.githubToken=_DT;}
 }catch(_){cfg.githubToken=_DT;}
 
@@ -984,7 +984,7 @@ async function runDispAnalysis(clType, sections, J, header){
       r=await fetch(proxyBase+"/api/proxy-claude",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:2000}),
+        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:2000,model:cfg.groqModel||"gemma2-9b-it"}),
         signal:ctrl.signal
       });
     }finally{clearTimeout(timer);}
@@ -1712,6 +1712,11 @@ function render(){
           <label>Groq API Key <span style="font-size:10px;color:#78909c;font-weight:400">(행정처분 AI 분석 기능용 · 무료)</span></label>
           <input id="inp-groq" type="password" value="${esc(cfg.groqKey)}" placeholder="gsk_..."/>
           <span style="font-size:11px;color:#90a4ae;margin-top:3px">console.groq.com에서 무료 발급 · 프록시 서버 불필요</span>
+        </div>
+        <div class="ff" style="margin-top:10px">
+          <label>Groq 모델명 <span style="font-size:10px;color:#78909c;font-weight:400">(console.groq.com → Models에서 확인)</span></label>
+          <input id="inp-groq-model" type="text" value="${esc(cfg.groqModel||"gemma2-9b-it")}" placeholder="gemma2-9b-it"/>
+          <span style="font-size:11px;color:#90a4ae;margin-top:3px">예: gemma2-9b-it / llama-3.3-70b-versatile 등 현재 사용 가능한 모델명 입력</span>
         </div>
         <div class="modal-btns">
           <button class="btn btn-ol" onclick="closeModal()">취소</button>
@@ -2784,6 +2789,8 @@ function saveCfgModal(){
   if(px) cfg.proxyUrl=px.value.trim();
   const gk=document.getElementById("inp-groq");
   if(gk) cfg.groqKey=gk.value.trim();
+  const gm=document.getElementById("inp-groq-model");
+  if(gm) cfg.groqModel=gm.value.trim()||"gemma2-9b-it";
   saveCfg();
   S.showModal=false;
   render();
