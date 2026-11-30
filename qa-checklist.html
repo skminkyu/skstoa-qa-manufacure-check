@@ -979,15 +979,15 @@ async function runDispAnalysis(clType, sections, J, header){
   S.dispLoading=true;S.dispResult=null;render();
   try{
     const ctrl=new AbortController();
-    const timer=setTimeout(()=>ctrl.abort(),60000);
+    const timer=setTimeout(()=>ctrl.abort(),90000);
     let r;
     try{
-      /* Groq API — 브라우저 직접 호출 (Groq CORS 지원, Vercel 타임아웃 없음) */
-      const model=cfg.groqModel||"openai/gpt-oss-120b";
-      r=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+      /* Groq API — Vercel 프록시 경유 스트리밍 (타임아웃 없음) */
+      const proxyBase=(cfg.proxyUrl||"https://law-check-woad.vercel.app").replace(/\/$/,"");
+      r=await fetch(proxyBase+"/api/proxy-claude",{
         method:"POST",
-        headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.groqKey},
-        body:JSON.stringify({model,max_tokens:3000,messages:[{role:"user",content:prompt}]}),
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({apiKey:cfg.groqKey,prompt,max_tokens:3000,model:cfg.groqModel||"openai/gpt-oss-120b"}),
         signal:ctrl.signal
       });
     }finally{clearTimeout(timer);}
@@ -995,11 +995,33 @@ async function runDispAnalysis(clType, sections, J, header){
       let msg="";try{const j=await r.json();msg=j.error?.message||j.error||"";}catch(_){}
       throw new Error("HTTP "+r.status+(msg?": "+msg:""));
     }
-    const d=await r.json();
-    const text=(d.choices?.[0]?.message?.content||"").trim();
+    /* SSE 스트림 읽기 */
+    const reader=r.body.getReader();
+    const decoder=new TextDecoder();
+    let accumulated="";
+    while(true){
+      const {done,value}=await reader.read();
+      if(done) break;
+      const chunk=decoder.decode(value,{stream:true});
+      const lines=chunk.split("\n");
+      for(const line of lines){
+        if(!line.startsWith("data:")) continue;
+        const data=line.slice(5).trim();
+        if(data==="[DONE]") break;
+        try{
+          const j=JSON.parse(data);
+          const delta=j.choices?.[0]?.delta?.content||"";
+          accumulated+=delta;
+          if(accumulated.trim()){
+            S.dispResult={text:accumulated};
+            S.dispLoading=false;render();
+          }
+        }catch(_){}
+      }
+    }
+    const text=accumulated.trim();
     if(!text){
-      const errMsg=d.error?.message||d.error||(JSON.stringify(d).slice(0,120));
-      S.dispResult={error:"응답 내용이 비어있습니다. ("+errMsg+")"};
+      S.dispResult={error:"응답 내용이 비어있습니다. 모델명을 확인하세요."};
     }else{
       S.dispResult={text};
     }
