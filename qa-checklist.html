@@ -993,8 +993,13 @@ async function runDispAnalysis(clType, sections, J, header){
       throw new Error("HTTP "+r.status+(msg?": "+msg:""));
     }
     const d=await r.json();
-    const text=d.choices?.[0]?.message?.content||"";
-    S.dispResult={text};
+    const text=(d.choices?.[0]?.message?.content||"").trim();
+    if(!text){
+      const errMsg=d.error?.message||d.error||(JSON.stringify(d).slice(0,120));
+      S.dispResult={error:"응답 내용이 비어있습니다. ("+errMsg+")"};
+    }else{
+      S.dispResult={text};
+    }
     S.dispLoading=false;render();
   }catch(e){
     /* AbortError → 타임아웃 */
